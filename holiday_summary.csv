@@ -1,0 +1,5 @@
+Holiday,Date,Weekday,Logins,Succeeded,Failed,DistinctUsers,ExpectedIfWorkday,MinNormalSameWeekday,PctOfExpected,AvgSaturday,AvgSunday,TopForeignCountry,TopForeignCountryLogins,LoginsExcludingTopForeign
+Memorial Day,2022-05-30,Monday,164,134,30,114,8094.8,7448,2.03,1998.4,717.2,,0,164
+Independence Day,2022-07-04,Monday,8533,75,8458,73,8094.8,7448,105.41,1998.4,717.2,North Korea,8444,89
+Labor Day,2022-09-05,Monday,169,139,30,119,8094.8,7448,2.09,1998.4,717.2,,0,169
+Thanksgiving,2022-11-24,Thursday,180,139,41,124,8003.7,7293,2.25,1998.4,717.2,,0,180

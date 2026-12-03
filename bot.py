@@ -11,12 +11,20 @@ import matplotlib
 matplotlib.use("Agg")  # draw charts to files; no screen needed
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
+import numpy as np
 import pandas as pd
 
 LOG_FILE = "data/login_log.csv.gz"
 EMP_FILE = "data/employee_data.csv"
 FACTS_FILE = "FACTS.md"
 AS_OF_DATE = "2022-12-01"  # "as of" date for the inactive-account test
+HOLIDAYS = {               # days the company is closed
+    "Memorial Day": "2022-05-30",
+    "Independence Day": "2022-07-04",
+    "Labor Day": "2022-09-05",
+    "Thanksgiving": "2022-11-24",
+}
+RANDOM_SEED = 425          # fixed so every run gives identical numbers
 DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday",
              "Friday", "Saturday", "Sunday"]
 
@@ -309,6 +317,252 @@ def part3_non_employee_logins(logs, emps):
     return "\n".join(lines)
 
 
+def find_gaps(logs):
+    """Return logs sorted by LogEntry plus the row positions right AFTER each gap."""
+    s = logs.sort_values("LogEntry").reset_index(drop=True)
+    after_gap = np.flatnonzero(s["LogEntry"].diff().to_numpy() > 1)
+    return s, after_gap
+
+
+def part4_missing_log_entries(logs):
+    """Part 4: every LogEntry number missing between the first and last entry."""
+    out_file = "missing_log_entries.csv"
+    lo, hi = int(logs["LogEntry"].min()), int(logs["LogEntry"].max())
+    present = logs["LogEntry"].to_numpy()
+    missing = np.setdiff1d(np.arange(lo, hi + 1), present)  # sorted ascending
+    pd.DataFrame({"LogEntry": missing}).to_csv(out_file, index=False)
+
+    s, after_gap = find_gaps(logs)
+    gaps = pd.DataFrame({
+        "Date": s.loc[after_gap, "Date"].to_numpy(),
+        "Missing": (s.loc[after_gap, "LogEntry"].to_numpy()
+                    - s.loc[after_gap - 1, "LogEntry"].to_numpy() - 1),
+    })
+    by_date = gaps.groupby("Date").agg(Gaps=("Missing", "size"),
+                                       Missing=("Missing", "sum"))
+
+    lines = [
+        "## Part 4 — Missing log records",
+        "",
+        f"- LogEntry range: {lo:,} – {hi:,} → {hi - lo + 1:,} expected; "
+        f"{len(logs):,} present; duplicates: {int(logs['LogEntry'].duplicated().sum())}",
+        f"- **Missing LogEntry numbers: {len(missing):,}** "
+        f"(full list: `{out_file}`, ascending)",
+        f"- Separate gaps: {len(gaps):,} (largest gap: {int(gaps['Missing'].max())} "
+        f"consecutive numbers)",
+        f"- All gaps fall on {len(by_date)} dates:",
+        "",
+        "| Date | Day | Gaps | Missing entries |",
+        "|---|---|---:|---:|",
+    ]
+    for d, r in by_date.iterrows():
+        lines.append(f"| {d:%Y-%m-%d} | {d:%A} | {r.Gaps} | {r.Missing} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def part4_deletion_suspects(logs, window_min=30, controls_per_gap=5, top_n=10):
+    """Part 4 evidence: who was logged in when the records were deleted?
+
+    Idea: deleting records requires a live session, so the deleter should have
+    a successful login (1) on every deletion date and (2) shortly before each
+    gap. (2) is compared to a baseline of the same clock time on the same
+    weekday on non-deletion dates, so heavy daytime users don't win by default.
+    """
+    s, after_gap = find_gaps(logs)
+    s["ts"] = pd.to_datetime(s["Date"].dt.strftime("%Y-%m-%d") + " " + s["LoginTime"])
+    gap_dates = set(s.loc[after_gap, "Date"])
+    succ = s[s["LoginSuccess"] == "Success"]
+
+    # (1) Successful-login presence on deletion dates.
+    presence = (succ[succ["Date"].isin(gap_dates)]
+                .groupby("UserName")["Date"].nunique()
+                .rename("DeletionDatesPresent").reset_index())
+    day_users = succ.groupby("Date")["UserName"].nunique()
+    presence = presence.sort_values(["DeletionDatesPresent", "UserName"],
+                                    ascending=[False, True])
+    full = presence[presence["DeletionDatesPresent"] == len(gap_dates)]
+
+    # (2) Logged in within window_min minutes before each gap vs. matched baseline.
+    st = succ.sort_values("ts")
+    st_ts, st_user = st["ts"].to_numpy(), st["UserName"].to_numpy()
+    users = pd.unique(st_user)
+    window = np.timedelta64(window_min, "m")
+
+    def coverage(times):
+        hits = pd.Series(0, index=users)
+        for t in times:
+            t = np.datetime64(t)
+            lo = np.searchsorted(st_ts, t - window, side="right")
+            hi = np.searchsorted(st_ts, t, side="right")
+            hits[pd.unique(st_user[lo:hi])] += 1
+        return hits / len(times)
+
+    gap_times = s.loc[after_gap - 1, "ts"].reset_index(drop=True)  # last record before gap
+    rng = np.random.default_rng(RANDOM_SEED)
+    other_days = pd.Series(sorted(set(s["Date"]) - gap_dates))
+    controls = []
+    for t in gap_times:
+        same_dow = other_days[other_days.dt.dayofweek == t.dayofweek].to_numpy()
+        for d in rng.choice(same_dow, size=controls_per_gap):
+            controls.append(pd.Timestamp(d) + (t - t.normalize()))
+    cov = pd.DataFrame({"GapRate": coverage(gap_times), "BaselineRate": coverage(controls)})
+    cov["Difference"] = cov["GapRate"] - cov["BaselineRate"]
+    cov = cov.sort_values("Difference", ascending=False).head(top_n)
+
+    lines = [
+        "**Deletion-suspect evidence** (who had a live session when records vanished):",
+        "",
+        f"(1) Users with a successful login on the most of the {len(gap_dates)} "
+        "deletion dates:",
+        "",
+        "| UserName | Deletion dates present |",
+        "|---|---:|",
+    ]
+    for r in presence.head(15).itertuples():
+        lines.append(f"| {r.UserName} | {r.DeletionDatesPresent} of {len(gap_dates)} |")
+    low_days = ", ".join(f"{d:%Y-%m-%d} ({day_users[d]} users)"
+                         for d in sorted(gap_dates) if day_users[d] < 200)
+    lines += [
+        "",
+        f"- Present on **all** {len(gap_dates)} deletion dates: "
+        f"{', '.join(full['UserName']) or 'nobody'} "
+        f"(of {succ['UserName'].nunique():,} users with any successful login)",
+        f"- Low-traffic deletion dates (most discriminating): {low_days}",
+        "",
+        f"(2) Share of the {len(gap_times):,} gaps where the user had a successful "
+        f"login in the {window_min} minutes before, vs. a baseline of "
+        f"{controls_per_gap} same-weekday, same-clock-time moments per gap on "
+        f"non-deletion dates (seed {RANDOM_SEED}). Top {top_n} by difference:",
+        "",
+        "| UserName | Before gaps | Baseline | Difference |",
+        "|---|---:|---:|---:|",
+    ]
+    for u, r in cov.iterrows():
+        lines.append(f"| {u} | {r.GapRate:.1%} | {r.BaselineRate:.1%} | "
+                     f"{r.Difference * 100:+.1f} pts |")
+    lines += ["", "_The judgment call on who deleted the records is in "
+              "INTERPRETATION.md, not here._", ""]
+    return "\n".join(lines)
+
+
+def part5_holidays(logs):
+    """Part 5: logins on company holidays vs. what a normal day would show."""
+    out_file = "holiday_summary.csv"
+    hol = pd.to_datetime(list(HOLIDAYS.values()))
+
+    daily = logs.groupby("Date").size()
+    daily = daily.reindex(pd.date_range(daily.index.min(), daily.index.max()),
+                          fill_value=0)  # a day with no rows really is 0 logins
+    normal = daily[~daily.index.isin(hol)]
+    dow = normal.groupby(normal.index.day_name())
+    sat_avg = dow.mean()["Saturday"]
+    sun_avg = dow.mean()["Sunday"]
+
+    rows = []
+    for name, date in HOLIDAYS.items():
+        d = pd.Timestamp(date)
+        day = logs[logs["Date"] == d]
+        wd = d.day_name()
+        n = len(day)
+        # Largest single-country burst outside the United States, if any.
+        foreign = day[day["Country"] != "United States"]
+        top_country = foreign["Country"].value_counts()
+        burst_country = top_country.index[0] if len(top_country) else ""
+        burst = int(top_country.iloc[0]) if len(top_country) else 0
+        rows.append({
+            "Holiday": name,
+            "Date": date,
+            "Weekday": wd,
+            "Logins": n,
+            "Succeeded": int((day["LoginSuccess"] == "Success").sum()),
+            "Failed": int((day["LoginSuccess"] == "Failure").sum()),
+            "DistinctUsers": day["UserName"].nunique(),
+            "ExpectedIfWorkday": round(dow.mean()[wd], 1),
+            "MinNormalSameWeekday": int(dow.min()[wd]),
+            "PctOfExpected": round(n / dow.mean()[wd] * 100, 2),
+            "AvgSaturday": round(sat_avg, 1),
+            "AvgSunday": round(sun_avg, 1),
+            "TopForeignCountry": burst_country,
+            "TopForeignCountryLogins": burst,
+            "LoginsExcludingTopForeign": n - burst,
+        })
+    summary = pd.DataFrame(rows)
+    summary.to_csv(out_file, index=False)
+
+    lines = [
+        "## Part 5 — Holidays",
+        "",
+        "**Expectation:** the company is closed, so a holiday should look like a "
+        "weekend day, far below a normal workday on the same weekday. "
+        f"Baselines (non-holiday days): average Monday {dow.mean()['Monday']:,.0f}, "
+        f"average Thursday {dow.mean()['Thursday']:,.0f}, "
+        f"average Saturday {sat_avg:,.0f}, average Sunday {sun_avg:,.0f}.",
+        "",
+        f"Full results: `{out_file}`",
+        "",
+        "| Holiday | Date | Day | Logins | Failed | Users | Expected if workday | "
+        "% of expected | Logins excl. top foreign country |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in summary.itertuples():
+        lines.append(f"| {r.Holiday} | {r.Date} | {r.Weekday} | {r.Logins:,} | "
+                     f"{r.Failed:,} | {r.DistinctUsers} | {r.ExpectedIfWorkday:,.0f} | "
+                     f"{r.PctOfExpected:.2f}% | {r.LoginsExcludingTopForeign:,} |")
+    lines.append("")
+
+    # Chart: per holiday, actual logins vs. expected (same-weekday average).
+    # The actual bar is split so a foreign burst is visible, not hidden.
+    chart = "holiday_logins.png"
+    x = np.arange(len(summary))
+    w = 0.38
+    fig, ax = plt.subplots(figsize=(9, 5))
+    exp_bars = ax.bar(x - w / 2, summary["ExpectedIfWorkday"], w,
+                      color="#B0B0B0", label="Expected (avg. same weekday, non-holiday)")
+    ax.bar(x + w / 2, summary["LoginsExcludingTopForeign"], w,
+           color="#4C72B0", label="Actual — normal traffic")
+    has_burst = summary["TopForeignCountryLogins"] > 0
+    if has_burst.any():
+        ax.bar(x + w / 2, summary["TopForeignCountryLogins"], w,
+               bottom=summary["LoginsExcludingTopForeign"], color="#C44E52",
+               label="Actual — foreign burst ("
+                     + ", ".join(summary.loc[has_burst, "TopForeignCountry"].unique())
+                     + ")")
+    ax.bar_label(exp_bars, labels=[f"{v:,.0f}" for v in summary["ExpectedIfWorkday"]],
+                 fontsize=8)
+    for xi, n in zip(x, summary["Logins"]):
+        ax.text(xi + w / 2, n, f"{n:,}", ha="center", va="bottom", fontsize=8)
+    ax.set_xticks(x, [f"{h}\n{d} ({wd[:3]})" for h, d, wd in
+                      zip(summary["Holiday"], summary["Date"], summary["Weekday"])])
+    ax.set_ylabel("Login attempts")
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v):,}"))
+    ax.set_title("Holiday logins: actual vs. expected for a normal workday")
+    ax.legend(fontsize=8, loc="upper right", frameon=False)
+    ax.set_ylim(0, max(summary["Logins"].max(), summary["ExpectedIfWorkday"].max()) * 1.2)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(chart, dpi=150)
+    plt.close(fig)
+    lines.append(f"![Holiday logins: actual vs. expected]({chart})")
+    lines.append("")
+
+    for r in summary.itertuples():
+        if r.TopForeignCountryLogins > 0:
+            b = logs[(logs["Date"] == pd.Timestamp(r.Date))
+                     & (logs["Country"] == r.TopForeignCountry)]
+            users = ", ".join(f"`{u}` ({c:,})" for u, c in
+                              b["UserName"].value_counts().items())
+            lines.append(
+                f"- **{r.Holiday}:** {r.TopForeignCountryLogins:,} attempts from "
+                f"{r.TopForeignCountry} ({int((b['LoginSuccess'] == 'Failure').sum()):,} "
+                f"failed) between {b['LoginTime'].min()} and {b['LoginTime'].max()}, "
+                f"from {b['IPAddress'].nunique():,} IP addresses, against {users}. "
+                f"Rows from {r.TopForeignCountry} in the entire log: "
+                f"{int((logs['Country'] == r.TopForeignCountry).sum()):,}.")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def write_facts(sections):
     """Rebuild FACTS.md from scratch. Never hand-edit FACTS.md."""
     header = [
@@ -332,6 +586,9 @@ def main():
         part3_post_termination_logins(logs, emps),
         part3_inactive_accounts(logs, emps),
         part3_non_employee_logins(logs, emps),
+        part4_missing_log_entries(logs),
+        part4_deletion_suspects(logs),
+        part5_holidays(logs),
     ]
     write_facts(sections)
     print(f"Wrote {FACTS_FILE}")

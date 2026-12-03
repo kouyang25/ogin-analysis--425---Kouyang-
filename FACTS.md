@@ -137,3 +137,85 @@ Median failure rate across all 472 usernames: 18.69%
 | Denmark | 1 |
 | Philippines | 1 |
 | Vietnam | 1 |
+
+## Part 4 — Missing log records
+
+- LogEntry range: 5,042,020 – 6,334,638 → 1,292,619 expected; 1,292,180 present; duplicates: 0
+- **Missing LogEntry numbers: 439** (full list: `missing_log_entries.csv`, ascending)
+- Separate gaps: 418 (largest gap: 3 consecutive numbers)
+- All gaps fall on 13 dates:
+
+| Date | Day | Gaps | Missing entries |
+|---|---|---:|---:|
+| 2022-05-28 | Saturday | 34 | 36 |
+| 2022-05-30 | Monday | 1 | 1 |
+| 2022-05-31 | Tuesday | 19 | 20 |
+| 2022-06-01 | Wednesday | 53 | 56 |
+| 2022-06-02 | Thursday | 32 | 32 |
+| 2022-06-07 | Tuesday | 31 | 32 |
+| 2022-08-02 | Tuesday | 24 | 24 |
+| 2022-08-03 | Wednesday | 42 | 44 |
+| 2022-08-04 | Thursday | 58 | 63 |
+| 2022-08-05 | Friday | 11 | 12 |
+| 2022-08-06 | Saturday | 15 | 16 |
+| 2022-08-08 | Monday | 56 | 58 |
+| 2022-08-09 | Tuesday | 42 | 45 |
+
+**Deletion-suspect evidence** (who had a live session when records vanished):
+
+(1) Users with a successful login on the most of the 13 deletion dates:
+
+| UserName | Deletion dates present |
+|---|---:|
+| ABovaird72 | 13 of 13 |
+| AAkett29 | 12 of 13 |
+| BCraney52 | 12 of 13 |
+| CLedley24 | 12 of 13 |
+| CLidbetter84 | 12 of 13 |
+| CStanett70 | 12 of 13 |
+| EBeveridge22 | 12 of 13 |
+| EHein29 | 12 of 13 |
+| ETupman99 | 12 of 13 |
+| GTrouel79 | 12 of 13 |
+| HHusby56 | 12 of 13 |
+| HJosephson14 | 12 of 13 |
+| HMacMenamin51 | 12 of 13 |
+| LFitzsimmons94 | 12 of 13 |
+| LMeers5 | 12 of 13 |
+
+- Present on **all** 13 deletion dates: ABovaird72 (of 471 users with any successful login)
+- Low-traffic deletion dates (most discriminating): 2022-05-28 (92 users), 2022-05-30 (102 users), 2022-08-06 (101 users)
+
+(2) Share of the 418 gaps where the user had a successful login in the 30 minutes before, vs. a baseline of 5 same-weekday, same-clock-time moments per gap on non-deletion dates (seed 425). Top 10 by difference:
+
+| UserName | Before gaps | Baseline | Difference |
+|---|---:|---:|---:|
+| ABovaird72 | 68.7% | 41.1% | +27.5 pts |
+| HJosephson14 | 73.9% | 48.8% | +25.1 pts |
+| MStodd37 | 63.4% | 39.0% | +24.4 pts |
+| ORaddin19 | 58.1% | 34.2% | +23.9 pts |
+| JFleischer31 | 32.1% | 9.6% | +22.5 pts |
+| TLindgren53 | 45.2% | 23.3% | +21.9 pts |
+| DCayford69 | 45.2% | 25.4% | +19.9 pts |
+| HSeemmonds96 | 46.7% | 28.0% | +18.6 pts |
+| AAkett29 | 60.3% | 42.4% | +17.8 pts |
+| MRundall22 | 43.1% | 25.4% | +17.7 pts |
+
+_The judgment call on who deleted the records is in INTERPRETATION.md, not here._
+
+## Part 5 — Holidays
+
+**Expectation:** the company is closed, so a holiday should look like a weekend day, far below a normal workday on the same weekday. Baselines (non-holiday days): average Monday 8,095, average Thursday 8,004, average Saturday 1,998, average Sunday 717.
+
+Full results: `holiday_summary.csv`
+
+| Holiday | Date | Day | Logins | Failed | Users | Expected if workday | % of expected | Logins excl. top foreign country |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| Memorial Day | 2022-05-30 | Monday | 164 | 30 | 114 | 8,095 | 2.03% | 164 |
+| Independence Day | 2022-07-04 | Monday | 8,533 | 8,458 | 73 | 8,095 | 105.41% | 89 |
+| Labor Day | 2022-09-05 | Monday | 169 | 30 | 119 | 8,095 | 2.09% | 169 |
+| Thanksgiving | 2022-11-24 | Thursday | 180 | 41 | 124 | 8,004 | 2.25% | 180 |
+
+![Holiday logins: actual vs. expected](holiday_logins.png)
+
+- **Independence Day:** 8,444 attempts from North Korea (8,444 failed) between 04:11:00 and 06:31:43, from 100 IP addresses, against `EJeanneau51` (8,444). Rows from North Korea in the entire log: 8,444.
