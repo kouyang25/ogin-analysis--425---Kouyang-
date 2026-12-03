@@ -16,6 +16,7 @@ import pandas as pd
 LOG_FILE = "data/login_log.csv.gz"
 EMP_FILE = "data/employee_data.csv"
 FACTS_FILE = "FACTS.md"
+AS_OF_DATE = "2022-12-01"  # "as of" date for the inactive-account test
 DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday",
              "Friday", "Saturday", "Sunday"]
 
@@ -193,6 +194,121 @@ def part3_failure_rates(logs, emps, top_n=15):
     return "\n".join(lines)
 
 
+def part3_post_termination_logins(logs, emps):
+    """Part 3: logins dated one or more days after the employee's EndDate."""
+    out_file = "post_termination_logins.csv"
+    m = logs.merge(emps, on="UserName", how="inner")
+    m["EmployeeName"] = m["FirstName"] + " " + m["LastName"]
+
+    # Null EndDate = still employed, never flagged (null is not zero).
+    # NaT comparisons evaluate False, but we filter explicitly to be clear.
+    gap_days = (m["Date"] - m["EndDate"]).dt.days
+    flagged = m[m["EndDate"].notna() & (gap_days >= 1)].sort_values("LogEntry")
+    on_end_date = int((m["EndDate"].notna() & (gap_days == 0)).sum())
+
+    out = flagged[["LogEntry", "EmployeeName", "EndDate", "Date", "LoginSuccess"]] \
+        .rename(columns={"Date": "LoginDate"})
+    out.assign(EndDate=out["EndDate"].dt.strftime("%Y-%m-%d"),
+               LoginDate=out["LoginDate"].dt.strftime("%Y-%m-%d")) \
+        .to_csv(out_file, index=False)
+
+    succ = int((flagged["LoginSuccess"] == "Success").sum())
+    fail = int((flagged["LoginSuccess"] == "Failure").sum())
+    summary = (flagged.groupby(["UserName", "EmployeeName"])
+               .agg(EndDate=("EndDate", "first"), First=("Date", "min"),
+                    Last=("Date", "max"), Logins=("LogEntry", "size"),
+                    Succeeded=("LoginSuccess", lambda s: int((s == "Success").sum())))
+               .reset_index().sort_values(["Logins", "UserName"],
+                                          ascending=[False, True]))
+
+    lines = [
+        "**Logins after termination** (login Date ≥ 1 day after EndDate; "
+        "blank EndDate = still employed, never flagged):",
+        "",
+        f"- Full list: `{out_file}` — **{len(out):,} rows**, sorted by LogEntry",
+        f"- Succeeded: {succ:,} · Failed: {fail:,}",
+        f"- Former employees involved: {flagged['UserName'].nunique():,}",
+        f"- Logins on the termination date itself (0-day gap, not flagged): "
+        f"{on_end_date:,}",
+        "",
+        "| UserName | EmployeeName | EndDate | First login after | Last login | "
+        "Logins | Succeeded |",
+        "|---|---|---|---|---|---:|---:|",
+    ]
+    for r in summary.itertuples():
+        lines.append(f"| {r.UserName} | {r.EmployeeName} | {r.EndDate:%Y-%m-%d} | "
+                     f"{r.First:%Y-%m-%d} | {r.Last:%Y-%m-%d} | {r.Logins:,} | "
+                     f"{r.Succeeded:,} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def part3_inactive_accounts(logs, emps, min_days=30):
+    """Part 3: non-terminated employees with no login for min_days+ as of AS_OF_DATE."""
+    as_of = pd.Timestamp(AS_OF_DATE)
+    # Not terminated as of the as-of date: blank EndDate, or EndDate after it.
+    active = emps[emps["EndDate"].isna() | (emps["EndDate"] > as_of)]
+    m = logs[logs["UserName"].isin(active["UserName"])]
+
+    def flag(df):
+        last = df.groupby("UserName")["Date"].max()
+        days = (as_of - last).dt.days
+        out = pd.DataFrame({"LastLoginDate": last, "TimeToLogin": days})
+        return out[out["TimeToLogin"] >= min_days] \
+            .reset_index() \
+            .sort_values(["TimeToLogin", "UserName"], ascending=[False, True])
+
+    any_attempt = flag(m)
+    success_only = flag(m[m["LoginSuccess"] == "Success"])
+    same = any_attempt[["UserName", "LastLoginDate"]].reset_index(drop=True) \
+        .equals(success_only[["UserName", "LastLoginDate"]].reset_index(drop=True))
+
+    lines = [
+        f"**Inactive accounts** (not terminated, ≥1 login in the data, last login "
+        f"{min_days}+ days before {AS_OF_DATE}):",
+        "",
+        f"- Non-terminated employees with at least one login checked: "
+        f"{m['UserName'].nunique():,}",
+        f"- Flagged: **{len(any_attempt):,}** (last login = most recent attempt of any kind)",
+        f"- Using successful logins only gives "
+        f"{'the same users and dates' if same else f'{len(success_only):,} users (differs)'}",
+        "",
+        "| UserName | LastLoginDate | TimeToLogin (days) |",
+        "|---|---|---:|",
+    ]
+    for r in any_attempt.itertuples():
+        lines.append(f"| {r.UserName} | {r.LastLoginDate:%Y-%m-%d} | {r.TimeToLogin} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def part3_non_employee_logins(logs, emps):
+    """Part 3: attempts whose username is not in the employee file."""
+    ne = logs[~logs["UserName"].isin(emps["UserName"])]
+    succ = int((ne["LoginSuccess"] == "Success").sum())
+    fail = int((ne["LoginSuccess"] == "Failure").sum())
+    by_user = ne["UserName"].value_counts()
+    by_country = (ne.loc[ne["LoginSuccess"] == "Failure", "Country"]
+                  .value_counts().rename_axis("Country").reset_index(name="Failures")
+                  .sort_values(["Failures", "Country"], ascending=[False, True]))
+
+    lines = [
+        "**Non-employee logins** (username not in the employee file):",
+        "",
+        f"- Attempts: **{len(ne):,}** — Succeeded: **{succ:,}** · Failed: **{fail:,}**",
+        f"- Usernames: " + ", ".join(f"`{u}` ({n:,})" for u, n in by_user.items()),
+        f"- Distinct IP addresses: {ne['IPAddress'].nunique():,} · "
+        f"Countries (failures): {len(by_country):,}",
+        "",
+        "| Country | Failed attempts |",
+        "|---|---:|",
+    ]
+    for r in by_country.itertuples():
+        lines.append(f"| {r.Country} | {r.Failures:,} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def write_facts(sections):
     """Rebuild FACTS.md from scratch. Never hand-edit FACTS.md."""
     header = [
@@ -213,6 +329,9 @@ def main():
         part2_login_basics(logs, emps),
         part3_employee_logins(logs, emps),
         part3_failure_rates(logs, emps),
+        part3_post_termination_logins(logs, emps),
+        part3_inactive_accounts(logs, emps),
+        part3_non_employee_logins(logs, emps),
     ]
     write_facts(sections)
     print(f"Wrote {FACTS_FILE}")
