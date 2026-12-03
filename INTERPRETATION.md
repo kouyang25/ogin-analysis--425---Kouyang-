@@ -11,13 +11,13 @@ yes day of week pattern makes sense there is less login in during the weekends, 
 ## Part 3 — The failure-rate list
 
 [What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]
-
+admin is at 100% showing they never successfully login in, and this is bad because we dont see when they really login in 
 **Post-termination logins:** [A sentence or two describing what you found.]
-
+I found nearly 4600 logins by 5 former employees with around 3400 of them being successful
 **Inactive accounts (30+ days, not terminated):** [A sentence or two describing what you found.]
-
+theres two inactive accounts one of which has been inactive for 107 days and the other one for 45 days 
 **Non-employee logins:** [A sentence or two describing what you found.]
-
+1277 attempts all from admin none succeed spanning for 32 different countries
 ## Part 4 — Who deleted the records
 
 Your candidate and one-sentence reasoning:
