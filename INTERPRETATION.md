@@ -21,8 +21,8 @@ theres two inactive accounts one of which has been inactive for 107 days and the
 ## Part 4 — Who deleted the records
 
 Your candidate and one-sentence reasoning:
+ABovaird72. They're the only user present on every deletion day, including the two low-traffic days, and they rank at or near the top when the timing is checked fairly
 
-[Your answer and reasoning.]
 
 The agent's take:
 - Agent's answer: [paste it]
