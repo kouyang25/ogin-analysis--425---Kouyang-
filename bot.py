@@ -92,6 +92,50 @@ def part2_login_basics(logs, emps):
     return "\n".join(lines)
 
 
+def part3_employee_logins(logs, emps):
+    """Part 3: successful/failed logins for every employee -> employee_logins.csv."""
+    out_file = "employee_logins.csv"
+
+    # Count successes and failures per username in the log.
+    counts = (logs.groupby("UserName")["LoginSuccess"]
+              .agg(SuccessfulLogins=lambda s: int((s == "Success").sum()),
+                   FailedLogins=lambda s: int((s == "Failure").sum())))
+
+    # LEFT join onto the employee list so every employee is kept.
+    # Employees with no attempts get blank (null) counts from the join;
+    # here "no attempts on record" genuinely means 0, so fill explicitly.
+    table = emps.merge(counts, left_on="UserName", right_index=True, how="left")
+    table[["SuccessfulLogins", "FailedLogins"]] = (
+        table[["SuccessfulLogins", "FailedLogins"]].fillna(0).astype(int))
+    table["EmployeeName"] = table["FirstName"] + " " + table["LastName"]
+
+    table = (table[["UserName", "EmployeeName", "SuccessfulLogins", "FailedLogins"]]
+             .sort_values(["SuccessfulLogins", "UserName"], ascending=[False, True]))
+    table.to_csv(out_file, index=False)
+
+    no_logins = int(((table["SuccessfulLogins"] == 0)
+                     & (table["FailedLogins"] == 0)).sum())
+    non_emp = sorted(set(logs["UserName"]) - set(emps["UserName"]))
+    non_emp_attempts = int(logs["UserName"].isin(non_emp).sum())
+    total_attempts = int(table["SuccessfulLogins"].sum() + table["FailedLogins"].sum())
+
+    lines = [
+        "## Part 3 — Employee login counts",
+        "",
+        f"**Employee login table:** `{out_file}` — **{len(table):,} rows** "
+        "(one per employee, header not counted), sorted by SuccessfulLogins descending, "
+        "ties broken by UserName.",
+        "",
+        f"- Employees with no login attempts at all (counts filled as 0): {no_logins:,}",
+        f"- Attempts covered by the table: {total_attempts:,}",
+        f"- Usernames in the log that are not employees (excluded here): "
+        f"{', '.join(f'`{u}`' for u in non_emp) or 'none'} "
+        f"({non_emp_attempts:,} attempts)",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def write_facts(sections):
     """Rebuild FACTS.md from scratch. Never hand-edit FACTS.md."""
     header = [
@@ -110,6 +154,7 @@ def main():
     logs, emps = load_data()
     sections = [
         part2_login_basics(logs, emps),
+        part3_employee_logins(logs, emps),
     ]
     write_facts(sections)
     print(f"Wrote {FACTS_FILE}")
