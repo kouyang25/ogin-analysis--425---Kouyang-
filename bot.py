@@ -136,6 +136,63 @@ def part3_employee_logins(logs, emps):
     return "\n".join(lines)
 
 
+def part3_failure_rates(logs, emps, top_n=15):
+    """Part 3: failure rate (failed ÷ total) for every username in the log."""
+    # Every username here has at least one attempt, so total is never 0.
+    rates = (logs.groupby("UserName")["LoginSuccess"]
+             .agg(TotalAttempts="size",
+                  FailedLogins=lambda s: int((s == "Failure").sum()))
+             .reset_index())
+    rates["FailureRatePct"] = rates["FailedLogins"] / rates["TotalAttempts"] * 100
+    rates["IsEmployee"] = rates["UserName"].isin(emps["UserName"]).map(
+        {True: "Yes", False: "No"})
+    rates = rates.sort_values(["FailureRatePct", "UserName"],
+                              ascending=[False, True]).reset_index(drop=True)
+    top = rates.head(top_n)
+    median = rates["FailureRatePct"].median()
+
+    lines = [
+        f"**Username failure rates (top {top_n} of {len(rates):,} usernames in the log, "
+        "employees and non-employees):**",
+        "",
+        "| # | UserName | Employee? | Attempts | Failed | Failure rate |",
+        "|---:|---|---|---:|---:|---:|",
+    ]
+    for i, r in top.iterrows():
+        lines.append(f"| {i + 1} | {r.UserName} | {r.IsEmployee} | "
+                     f"{r.TotalAttempts:,} | {r.FailedLogins:,} | "
+                     f"{r.FailureRatePct:.2f}% |")
+    lines.append("")
+    lines.append(f"Median failure rate across all {len(rates):,} usernames: "
+                 f"{median:.2f}%")
+    lines.append("")
+
+    # Chart: horizontal bars, highest at the top; non-employees highlighted.
+    chart = "top_failure_rates.png"
+    plot = top.iloc[::-1]
+    colors = ["#C44E52" if e == "No" else "#4C72B0" for e in plot["IsEmployee"]]
+    fig, ax = plt.subplots(figsize=(8, 6))
+    bars = ax.barh(plot["UserName"], plot["FailureRatePct"], color=colors)
+    ax.bar_label(bars, labels=[f"{v:.2f}%" for v in plot["FailureRatePct"]],
+                 fontsize=8, padding=3)
+    ax.axvline(median, color="gray", linestyle="--", linewidth=1)
+    ax.text(median, len(plot) - 0.4, f" median {median:.2f}%", color="gray",
+            fontsize=8, va="bottom")
+    ax.set_xlim(0, 110)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.0f}%"))
+    ax.set_xlabel("Failure rate (failed ÷ total attempts)")
+    ax.set_title(f"Top {top_n} usernames by login failure rate\n"
+                 "(red = not in employee list)")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(chart, dpi=150)
+    plt.close(fig)
+    lines.append(f"![Top {top_n} usernames by login failure rate]({chart})")
+    lines.append("")
+
+    return "\n".join(lines)
+
+
 def write_facts(sections):
     """Rebuild FACTS.md from scratch. Never hand-edit FACTS.md."""
     header = [
@@ -155,6 +212,7 @@ def main():
     sections = [
         part2_login_basics(logs, emps),
         part3_employee_logins(logs, emps),
+        part3_failure_rates(logs, emps),
     ]
     write_facts(sections)
     print(f"Wrote {FACTS_FILE}")
