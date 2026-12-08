@@ -30,6 +30,9 @@ MAX_DRIVE_MPH = 75         # faster than this between logins = would have needed
 JET_MPH = 500              # rough airliner cruise speed: physically-impossible line
 GEO_DEFAULT_POINT = (38.0, -97.0)  # IP-lookup "somewhere in the U.S." placeholder
 EARTH_RADIUS_MILES = 3958.8
+REGULAR_MAX_HOURS = 6      # Part 7: a user whose logins fall in this few clock hours is "timer-like"
+SPIKE_MULTIPLE = 8         # Part 7: a day with this many times the user's median attempts is a spike
+OFF_HOURS = {22, 23, 0, 1, 2, 3, 4, 5}  # 22:00-05:59
 DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday",
              "Friday", "Saturday", "Sunday"]
 
@@ -739,6 +742,153 @@ def part6_travel_distance(logs):
     return "\n".join(lines)
 
 
+def part7_own_baseline_anomalies(logs, emps):
+    """Part 7: users who behave unusually compared with everyone else / their own normal.
+
+    (1) Clock regularity: in how many different clock hours does each user log in?
+        People log in at scattered times; a scheduled job or a shift-shared account
+        logs in at the same few times every day.
+    (2) Volume spikes: days with SPIKE_MULTIPLE x the user's own median daily attempts.
+    Both use employee, U.S.-only rows so Admin and the July 4 North Korea burst
+    (already covered in Parts 3 and 5) don't drive the results.
+    """
+    clock_file = "part7_clock_regularity.csv"
+    spike_file = "part7_volume_spikes.csv"
+    base = logs[logs["UserName"].isin(emps["UserName"])
+                & (logs["Country"] == "United States")].copy()
+    excluded = len(logs) - len(base)
+    base["Hour"] = base["LoginTime"].str[:2].astype(int)
+    base["OffHours"] = base["Hour"].isin(OFF_HOURS)
+    names = emps.set_index("UserName")
+    names = names["FirstName"] + " " + names["LastName"]
+
+    # (1) Clock regularity
+    per_user = base.groupby("UserName").agg(
+        Logins=("LogEntry", "size"),
+        ActiveDays=("Date", "nunique"),
+        DistinctHours=("Hour", "nunique"),
+        OffHoursPct=("OffHours", "mean"),
+        Hours=("Hour", lambda h: " ".join(f"{x:02d}" for x in sorted(set(h))))
+    )
+    per_user["OffHoursPct"] = (per_user["OffHoursPct"] * 100).round(2)
+    pop_median_hours = per_user["DistinctHours"].median()
+    pop_off_pct = base["OffHours"].mean() * 100
+    regular = (per_user[per_user["DistinctHours"] <= REGULAR_MAX_HOURS]
+               .sort_values(["DistinctHours", "UserName"]).reset_index())
+    regular.insert(1, "EmployeeName", regular["UserName"].map(names))
+    regular.to_csv(clock_file, index=False)
+
+    # Feature the regular account with the highest share of 22:00-05:59 logins
+    # (regular AND at hours people rarely work = least human-looking).
+    top = (regular.sort_values(["OffHoursPct", "UserName"], ascending=[False, True])
+           .iloc[0]["UserName"] if len(regular) else None)
+    if top:
+        t = base[base["UserName"] == top].copy()
+        t["Clock"] = pd.to_timedelta(t["LoginTime"])
+        t["Band"] = (t["Hour"] + 1) // 2  # pair adjacent hours (e.g. 05+06, 13+14)
+        bands = t.groupby("Band")["Clock"].median().sort_values()
+        typical = ", ".join(f"{int(c.total_seconds() // 3600):02d}:"
+                            f"{int(c.total_seconds() % 3600 // 60):02d}" for c in bands)
+        per_day = t.groupby("Date").size()
+        three_plus = int((per_day >= 3).sum())
+
+    # (2) Volume spikes vs. the user's own median day
+    daily = base.groupby(["UserName", "Date"]).size().rename("Attempts").reset_index()
+    daily["UserMedian"] = daily.groupby("UserName")["Attempts"].transform("median")
+    daily["Multiple"] = (daily["Attempts"] / daily["UserMedian"]).round(2)
+    max_mult = daily.groupby("UserName")["Multiple"].max()
+    spikes = (daily[daily["Multiple"] >= SPIKE_MULTIPLE]
+              .sort_values(["Multiple", "UserName"], ascending=[False, True]))
+    detail = base.merge(spikes[["UserName", "Date"]], on=["UserName", "Date"])
+    extra = detail.groupby(["UserName", "Date"]).agg(
+        Failed=("LoginSuccess", lambda s: int((s == "Failure").sum())),
+        DistinctIPs=("IPAddress", "nunique"))
+    spikes = spikes.join(extra, on=["UserName", "Date"])
+    spikes.assign(Date=spikes["Date"].dt.strftime("%Y-%m-%d")).to_csv(spike_file, index=False)
+
+    # Chart: login time of day vs. date for the most regular user, next to an
+    # ordinary user with a similar number of logins. A timer shows flat bands;
+    # a person shows a scattered cloud.
+    chart = "login_time_regularity.png"
+    if top:
+        typical_users = per_user[per_user["DistinctHours"] == pop_median_hours]
+        comp = (typical_users["Logins"] - per_user.loc[top, "Logins"]).abs() \
+            .sort_index().idxmin()
+        fig, axes = plt.subplots(1, 2, figsize=(11, 4.8), sharey=True)
+        for ax, u, color, label in [
+                (axes[0], top, "#C44E52", f"{per_user.loc[top, 'DistinctHours']} distinct hours"),
+                (axes[1], comp, "#4C72B0", f"{per_user.loc[comp, 'DistinctHours']} distinct hours "
+                                           "(typical)")]:
+            x = base[base["UserName"] == u]
+            tod = pd.to_timedelta(x["LoginTime"]).dt.total_seconds() / 3600
+            ax.scatter(x["Date"], tod, s=8, color=color, alpha=0.6, linewidths=0)
+            ax.axhspan(22, 24, color="#EEEEEE", zorder=0)
+            ax.axhspan(0, 6, color="#EEEEEE", zorder=0)
+            ax.set_title(f"{u} — {per_user.loc[u, 'Logins']:,} logins, {label}", fontsize=10)
+            ax.set_ylim(24, 0)
+            ax.set_yticks(range(0, 25, 3), [f"{h:02d}:00" for h in range(0, 25, 3)])
+            ax.tick_params(axis="x", labelrotation=30, labelsize=8)
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].set_ylabel("Time of day (shaded = 22:00–06:00)")
+        fig.suptitle("Login time of day by date: timer-like account vs. a typical employee")
+        fig.tight_layout()
+        fig.savefig(chart, dpi=150)
+        plt.close(fig)
+
+    lines = [
+        "## Part 7 — Own-baseline anomalies",
+        "",
+        f"Rows used: employee logins from the U.S. only ({len(base):,}); "
+        f"{excluded:,} rows left out (Admin and non-U.S. rows, already covered in "
+        "Parts 3 and 5).",
+        "",
+        "**(1) Clock regularity.** How many different clock hours does each user log in "
+        "during? People log in at scattered times; a scheduled job or an account "
+        "shared across shifts logs in at the same few times every day.",
+        "",
+        f"- Users checked: {len(per_user):,}; median distinct login hours per user: "
+        f"{pop_median_hours:g} (range {per_user['DistinctHours'].min()}–"
+        f"{per_user['DistinctHours'].max()})",
+        f"- Share of all logins between 22:00 and 05:59: {pop_off_pct:.2f}%",
+        f"- **Users with ≤ {REGULAR_MAX_HOURS} distinct login hours: {len(regular)}** "
+        f"(full list: `{clock_file}`)",
+        "",
+        "| UserName | EmployeeName | Logins | Active days | Distinct hours | Hours used | "
+        "% logins 22:00–05:59 |",
+        "|---|---|---:|---:|---:|---|---:|",
+    ]
+    for r in regular.itertuples():
+        lines.append(f"| {r.UserName} | {r.EmployeeName} | {r.Logins:,} | {r.ActiveDays} | "
+                     f"{r.DistinctHours} | {r.Hours} | {r.OffHoursPct:.2f}% |")
+    if top:
+        lines += [
+            "",
+            f"- Featured account (regular, with the highest share of 22:00–05:59 logins): "
+            f"**{top}** — typical login times {typical} (about 8 hours apart); "
+            f"3+ logins on {three_plus} of {per_day.size} active days.",
+        ]
+    lines += [
+        "",
+        f"![Login time regularity]({chart})",
+        "",
+        f"**(2) Volume spikes vs. the user's own normal.** A spike is a day with ≥ "
+        f"{SPIKE_MULTIPLE}× that user's median daily attempts.",
+        "",
+        f"- Typical user's busiest day: {max_mult.median():.2f}× their median day "
+        f"(75th percentile {max_mult.quantile(0.75):.2f}×)",
+        f"- **Spike days: {len(spikes)}** across {spikes['UserName'].nunique()} users "
+        f"(full list: `{spike_file}`)",
+        "",
+        "| UserName | Date | Attempts | User's median day | Multiple | Failed | IPs |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in spikes.head(10).itertuples():
+        lines.append(f"| {r.UserName} | {r.Date:%Y-%m-%d} | {r.Attempts} | "
+                     f"{r.UserMedian:g} | {r.Multiple:.2f}× | {r.Failed} | {r.DistinctIPs} |")
+    lines += ["", "_Whether either pattern is worth escalating is in INTERPRETATION.md._", ""]
+    return "\n".join(lines)
+
+
 def write_facts(sections):
     """Rebuild FACTS.md from scratch. Never hand-edit FACTS.md."""
     header = [
@@ -766,6 +916,7 @@ def main():
         part4_deletion_suspects(logs),
         part5_holidays(logs),
         part6_travel_distance(logs),
+        part7_own_baseline_anomalies(logs, emps),
     ]
     write_facts(sections)
     print(f"Wrote {FACTS_FILE}")

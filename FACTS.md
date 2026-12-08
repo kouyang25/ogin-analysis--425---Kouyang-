@@ -257,3 +257,43 @@ Data-quality notes:
 - U.S. rows at the placeholder point (38.0, -97.0): 20,814
 - `State` values that are not U.S. states: `Denver` (143 rows)
 - Distances use lat/long, not the `State` label (some labels disagree with their coordinates).
+
+## Part 7 — Own-baseline anomalies
+
+Rows used: employee logins from the U.S. only (1,282,459); 9,721 rows left out (Admin and non-U.S. rows, already covered in Parts 3 and 5).
+
+**(1) Clock regularity.** How many different clock hours does each user log in during? People log in at scattered times; a scheduled job or an account shared across shifts logs in at the same few times every day.
+
+- Users checked: 471; median distinct login hours per user: 15 (range 4–19)
+- Share of all logins between 22:00 and 05:59: 1.88%
+- **Users with ≤ 6 distinct login hours: 3** (full list: `part7_clock_regularity.csv`)
+
+| UserName | EmployeeName | Logins | Active days | Distinct hours | Hours used | % logins 22:00–05:59 |
+|---|---|---:|---:|---:|---|---:|
+| ACoskerry10 | Aldo Coskerry | 279 | 139 | 4 | 13 14 21 22 | 24.01% |
+| JMatskevich81 | Jock Matskevich | 904 | 130 | 4 | 11 12 19 20 | 0.00% |
+| BCraney52 | Berti Craney | 438 | 138 | 6 | 05 06 13 14 21 22 | 36.07% |
+
+- Featured account (regular, with the highest share of 22:00–05:59 logins): **BCraney52** — typical login times 05:58, 13:59, 22:00 (about 8 hours apart); 3+ logins on 115 of 138 active days.
+
+![Login time regularity](login_time_regularity.png)
+
+**(2) Volume spikes vs. the user's own normal.** A spike is a day with ≥ 8× that user's median daily attempts.
+
+- Typical user's busiest day: 1.91× their median day (75th percentile 3.84×)
+- **Spike days: 29** across 26 users (full list: `part7_volume_spikes.csv`)
+
+| UserName | Date | Attempts | User's median day | Multiple | Failed | IPs |
+|---|---|---:|---:|---:|---:|---:|
+| BGheeorghie50 | 2022-06-21 | 161 | 14 | 11.50× | 16 | 1 |
+| CDorie24 | 2022-11-27 | 126 | 11 | 11.45× | 38 | 1 |
+| ABruckmann49 | 2022-09-01 | 140 | 13 | 10.77× | 38 | 1 |
+| LMartin52 | 2022-10-05 | 112 | 11 | 10.18× | 16 | 1 |
+| CStanett70 | 2022-11-21 | 182 | 18 | 10.11× | 54 | 1 |
+| MShanklin70 | 2022-05-17 | 126 | 13 | 9.69× | 14 | 1 |
+| TGawkes10 | 2022-06-24 | 154 | 16 | 9.62× | 19 | 1 |
+| TSchott64 | 2022-11-22 | 96 | 10 | 9.60× | 29 | 1 |
+| BStrand12 | 2022-10-14 | 182 | 19 | 9.58× | 9 | 1 |
+| VHallifax56 | 2022-08-03 | 95 | 10 | 9.50× | 33 | 1 |
+
+_Whether either pattern is worth escalating is in INTERPRETATION.md._
