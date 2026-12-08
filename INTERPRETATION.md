@@ -35,22 +35,36 @@ Additional test: a base-rate check. Compute how often ABovaird72, and every othe
 
 Your baseline/expectation and what the bot found:
 expectation were way higher than what actually happen 
-[What did you expect, and what did the bot compute?]
+Expected: About 8,095 logins on a normal Monday and 8,004 on a normal Thursday, with far fewer on closed holidays.
+
+Actual: Memorial Day had 164, Labor Day 169, and Thanksgiving 180, all about 2% of normal. Independence Day had 8,533, about 5% above a normal Monday.
+
+Takeaway: July 4 is the only holiday that breaks the pattern, and the chart shows almost all of its volume is a foreign burst from North Korea. Normal traffic that day was only about 100 logins, in line with the other holidays.
+
+Next check: Confirm how many of those logins succeeded versus failed, since successes would be far more serious than a failed brute-force attempt.
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+- Agent's answer: Independence Day (2022-07-04) is the holiday that doesn't match. It had 8,533 logins, about 5% above a normal Monday (8,095), while the other three holidays had only 164 to 180 logins, around 2% of normal. Nearly all of the July 4 volume is a burst from North Korea, so I would break that day down by success versus failure, usernames targeted, and IP addresses, then check whether the same traffic appears on non-holiday days.
+- Do you agree? Agree. The expectation is reasonable: the baseline uses the average of non-holiday days with the same weekday, and three of the four holidays came in at about 2% of it, which is what a closed office should look like. Independence Day is the one exception, and the chart shows the extra volume is a foreign burst, not normal employee activity, so the agent's pick of July 4 and its investigation plan make sense.
 
 ## Part 6 — Travel distance
 
 Your threshold and what the bot flagged:
 
-[What threshold or rule did you use, and how many pairs did it flag?]
+Threshold: I flagged pairs at least 100 miles apart that required more than 75 mph, since that is faster than driving and would require a flight. I ignored moves under 100 miles because lat/long values are approximate, and excluded 21,136 pairs at 38.0, −97.0, the placeholder IP-lookup services return when they can't locate an address.
+
+What the bot flagged: 44 pairs, none on the same day and none impossible (the fastest needed 219 mph, versus about 500 for an airliner). All belong to MPiddlesden66, who switched between Champaign, IL and Santa Barbara, CA (about 1,780 miles) 67 times over seven months. Each trip is possible overnight, but doing it twice a week for seven months is not realistic, so a shared account or VPN is more likely.
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+- Agent's answer: All 44 flagged pairs sit at about 1,775 miles and 8 to 24 hours apart. None are above the 500 mph line, so none are impossible, but all are too fast to drive. A pair is worth investigating if the same user jumps once and returns, or if the gap is near 8 hours. It is explainable if the same two places repeat (VPN or carrier routing) or the gap is long enough to fly. I would check how many distinct users and state pairs are in the 44 first.
+- Do you agree? I agree with the agent. The 75 mph threshold is reasonable because anything faster is not possible by car, and the 100 mile floor removes normal location noise. The 500 mph line shows none of the 44 pairs are physically impossible. The most important detail is that every flagged pair is almost exactly the same distance, which real travel would not produce. That suggests one repeated location pair, such as a VPN or routing hub, and not 44 separate trips. I would still investigate the pairs closest to 8 hours, since those leave almost no time to fly, and I would check how many distinct users and state pairs are in the flagged set before deciding whether to escalate.
 
 ## Part 7 — What we found on our own
 
-[What did you look for? What (if anything) did you find? Do you think it's worth escalating? What's one additional check that would help you decide?]
+What I looked for: Employees whose login hours or daily volume differ from their own normal or from everyone else's, using only U.S. employee logins so Admin and the July 4 attack wouldn't skew results.
+
+What I found: A typical employee logs in during about 15 different hours. BCraney52 logs in at almost exactly 6 a.m., 2 p.m., and 10 p.m. on 115 of 138 active days, with 36% of logins overnight versus under 2% for everyone else. ACoskerry10 and JMatskevich81 show a similar two-window pattern. The 29 unusually busy days (largest: BGheeorghie50, 161 vs. a usual 14) came from one IP and mostly succeeded, so they look like a dropping session.
+
+Escalate? Yes, BCraney52, at moderate priority, as a question and not a finding. An exact 8-hour clock suggests a scheduled program or one login shared across shifts, both of which break the one-person, one-account control. I would not escalate the volume spikes.
+
+One more check: Ask HR and IT what BCraney52's job is and whether an automated job was approved, then compare what the account does after each login.
