@@ -219,3 +219,41 @@ Full results: `holiday_summary.csv`
 ![Holiday logins: actual vs. expected](holiday_logins.png)
 
 - **Independence Day:** 8,444 attempts from North Korea (8,444 failed) between 04:11:00 and 06:31:43, from 100 IP addresses, against `EJeanneau51` (8,444). Rows from North Korea in the entire log: 8,444.
+
+## Part 6 — Travel distance between consecutive logins (U.S. only)
+
+**Expectation:** an employee can *drive* between consecutive logins. A pair is flagged when the two logins are **≥ 100 miles apart** (smaller moves are within lat/long noise) **and** the speed needed to get from one to the other is **> 75 mph** (faster than highway driving, i.e. it would have required a flight). Distance is the straight-line (great-circle) distance between the two lat/long points.
+
+- U.S. login attempts: 1,282,459; consecutive same-user pairs: 1,281,988
+- Pairs left out because one side is the IP-lookup placeholder (38.0, -97.0) (location unknown, not a real place): 21,136
+- Pairs evaluated: 1,260,852; pairs ≥ 100 miles apart: 292
+- **Pairs flagged: 44** (full list: `distance_flags.csv`)
+- **Flagged pairs on the same day: 0**
+- Flagged pairs faster than an airliner (500 mph, physically impossible): 0
+- Fastest pair evaluated: 219.4 mph
+
+| UserName | Flagged pairs | States involved |
+|---|---:|---|
+| MPiddlesden66 | 44 | California, Illinois |
+
+Moves of ≥ 100 miles between consecutive logins, by user (flagged or not):
+
+| UserName | Moves |
+|---|---:|
+| MPiddlesden66 | 67 |
+| ETupman99 | 58 |
+| JMatskevich81 | 48 |
+| LMartin52 | 28 |
+| TPavie3 | 23 |
+| JLeedes85 | 22 |
+| BMillan66 | 18 |
+| ABruckmann49 | 10 |
+| JHulburt56 | 10 |
+| ESkeech74 | 8 |
+
+![Distance vs. time between consecutive logins](distance_vs_time.png)
+
+Data-quality notes:
+- U.S. rows at the placeholder point (38.0, -97.0): 20,814
+- `State` values that are not U.S. states: `Denver` (143 rows)
+- Distances use lat/long, not the `State` label (some labels disagree with their coordinates).
